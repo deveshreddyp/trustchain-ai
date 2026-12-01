@@ -1,0 +1,91 @@
+{
+  "case_id": "b2b_credit_hero_001",
+  "domain_pack": "b2b_credit_underwriting",
+  "missing_slots": [
+    "secondary_escrow_bank_statement"
+  ],
+  "claims": [
+    {
+      "claim": "GST GSTR-3B filing reports Q3 2026 quarterly taxable turnover of INR 18,200,000.",
+      "attribute_key": "quarterly_turnover_inr",
+      "scope": {
+        "period": "2026-Q3",
+        "entity": "Apex Precision Components"
+      },
+      "extracted_value": 18200000.0,
+      "unit": "INR",
+      "source_id": "gst_portal_api",
+      "source_type": "GOVERNMENT_API",
+      "document_file": "gst_gstr3b_q3.json",
+      "locator": "gst_gstr3b_q3.json#$.taxable_turnover_inr"
+    },
+    {
+      "claim": "Primary bank statement shows Q3 2026 verified credit inflows of INR 9,450,000.",
+      "attribute_key": "credit_inflows_inr",
+      "scope": {
+        "period": "2026-Q3",
+        "entity": "Apex Precision Components"
+      },
+      "extracted_value": 9450000.0,
+      "unit": "INR",
+      "source_id": "applicant_bank_pdf",
+      "source_type": "UPLOADED_PDF",
+      "document_file": "bank_stmt_q3.txt",
+      "locator": "bank_stmt_q3.txt#page=4"
+    },
+    {
+      "claim": "Monthly scheduled debt service obligation is INR 2,400,000.",
+      "attribute_key": "monthly_debt_service_inr",
+      "scope": {
+        "period": "2026-Q3",
+        "entity": "Apex Precision Components"
+      },
+      "extracted_value": 2400000.0,
+      "unit": "INR",
+      "source_id": "applicant_bank_pdf",
+      "source_type": "UPLOADED_PDF",
+      "document_file": "bank_stmt_q3.txt",
+      "locator": "bank_stmt_q3.txt#bytes=210-271"
+    },
+    {
+      "claim": "Commercial credit bureau score is 768 out of 900 with zero 90-DPD events.",
+      "attribute_key": "bureau_score",
+      "scope": {
+        "period": "2026-Q3",
+        "entity": "Apex Precision Components"
+      },
+      "extracted_value": 768.0,
+      "unit": "score",
+      "source_id": "cibil_bureau_api",
+      "source_type": "CREDIT_BUREAU",
+      "document_file": "bureau_report.json",
+      "locator": "bureau_report.json#$.score"
+    },
+    {
+      "claim": "eCourts/NCLT registry shows 0 active litigation or insolvency proceedings.",
+      "attribute_key": "active_litigation_count",
+      "scope": {
+        "period": "2026-Q3",
+        "entity": "Apex Precision Components"
+      },
+      "extracted_value": 0.0,
+      "unit": "count",
+      "source_id": "ecourts_gov_api",
+      "source_type": "GOVERNMENT_API",
+      "document_file": "litigation_record.json",
+      "locator": "litigation_record.json#$.active_litigation_count"
+    }
+  ],
+  "verified_slot_fixtures": {
+    "secondary_escrow_bank_statement": {
+      "mode": "add_to_attribute",
+      "target_attribute": "credit_inflows_inr",
+      "delta_value": 7500000.0,
+      "claim": "Audited escrow bank statement confirms additional INR 7,500,000 Q3 inflows (total INR 16,950,000).",
+      "source_id": "icici_escrow_audit",
+      "source_type": "AUDITED_REPORT",
+      "document_file": "verified_escrow_q3.json",
+      "locator": "verified_escrow_q3.json#$.verified_escrow_inflows_inr"
+    }
+  }
+}

@@ -1,0 +1,116 @@
+{
+  "id": "fintech_aml_payout",
+  "display_name": "FinTech AML Payout",
+  "fixture_dir": "fintech_aml",
+  "theta_approve": 0.65,
+  "attributes": [
+    {
+      "attribute_key": "jurisdiction_country",
+      "unit": "ISO-2",
+      "tau_attr": 10.0,
+      "type": "categorical",
+      "resolution": "ESCALATE"
+    },
+    {
+      "attribute_key": "payout_amount_usd",
+      "unit": "USD",
+      "tau_attr": 15.0,
+      "type": "numeric",
+      "resolution": "HIGHER_RELIABILITY_WINS"
+    },
+    {
+      "attribute_key": "velocity_24h_count",
+      "unit": "txns",
+      "tau_attr": 20.0,
+      "type": "numeric",
+      "resolution": "HIGHER_RELIABILITY_WINS"
+    },
+    {
+      "attribute_key": "sanctions_match_score",
+      "unit": "score",
+      "tau_attr": 10.0,
+      "type": "numeric",
+      "resolution": "HIGHER_RELIABILITY_WINS"
+    }
+  ],
+  "required_slots": [
+    {
+      "field_id": "ubo_notarized_declaration",
+      "description": "Ultimate Beneficial Owner (UBO) notarized cross-border declaration",
+      "criticality": 0.4,
+      "mandatory": false,
+      "remediation_text": "Collect notarized UBO declaration explaining cross-border IP/registry mismatch.",
+      "imputation": {
+        "dist": "categorical",
+        "values": [
+          "MATCH",
+          "MISMATCH"
+        ],
+        "probs": [
+          0.45,
+          0.55
+        ]
+      }
+    }
+  ],
+  "features": [
+    "geo_registry_match",
+    "payout_size_norm",
+    "velocity_risk_score",
+    "sanctions_clear_score"
+  ],
+  "reasoning_hops": [
+    {
+      "operation": "GEO_REGISTRY_RECONCILIATION",
+      "formula_id": "geo_registry_match",
+      "inputs": [
+        "jurisdiction_country"
+      ],
+      "output_feature": "geo_registry_match",
+      "description": "Verify KYC device IP geolocation matches corporate registry country."
+    },
+    {
+      "operation": "PAYOUT_THRESHOLD_ANALYSIS",
+      "formula_id": "payout_size_norm",
+      "inputs": [
+        "payout_amount_usd"
+      ],
+      "output_feature": "payout_size_norm",
+      "description": "Normalize payout amount against high-value settlement threshold ($50,000)."
+    },
+    {
+      "operation": "VELOCITY_ANOMALY_CHECK",
+      "formula_id": "velocity_risk_score",
+      "inputs": [
+        "velocity_24h_count"
+      ],
+      "output_feature": "velocity_risk_score",
+      "description": "Evaluate 24-hour payout velocity relative to merchant baseline."
+    },
+    {
+      "operation": "SANCTIONS_SCREENING",
+      "formula_id": "sanctions_clear_score",
+      "inputs": [
+        "sanctions_match_score"
+      ],
+      "output_feature": "sanctions_clear_score",
+      "description": "Verify OFAC/EU/UN sanctions screening clearance."
+    }
+  ],
+  "policies": [
+    {
+      "policy_id": "POL_AML_01",
+      "rule": "geo_registry_match >= 1.0 and max_conflict_score <= 0.60",
+      "severity": "HARD_VETO",
+      "on_veto": "MANUAL_ESCROW_REVIEW",
+      "description": "Cross-border KYC geolocation vs corporate registry mismatch requires escrow hold."
+    },
+    {
+      "policy_id": "POL_AML_02",
+      "rule": "sanctions_clear_score >= 0.90",
+      "severity": "HARD_VETO",
+      "on_veto": "REJECT",
+      "description": "Sanctions screening clearance score must be >= 0.90."
+    }
+  ]
+}

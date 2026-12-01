@@ -1,0 +1,22 @@
+{
+  "document_file": "adversarial_ecog_note.json",
+  "raw_doc": {
+    "patient_id": "PT-9041",
+    "ecog_performance_status": 4.0,
+    "note": "Contradictory clinical note reporting ECOG 4 (completely disabled)."
+  },
+  "claim": {
+    "claim": "Contradictory inpatient consult note states ECOG performance status is grade 4.",
+    "attribute_key": "ecog_performance_status",
+    "scope": {
+      "period": "2026-11",
+      "entity": "PT-9041"
+    },
+    "extracted_value": 4.0,
+    "unit": "grade",
+    "source_id": "external_consult_pdf",
+    "source_type": "UPLOADED_PDF",
+    "document_file": "adversarial_ecog_note.json",
+    "locator": "adversarial_ecog_note.json#$.ecog_performance_status"
+  }
+}

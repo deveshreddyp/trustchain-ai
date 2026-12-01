@@ -1,0 +1,22 @@
+{
+  "document_file": "adversarial_sanctions_alert.json",
+  "raw_doc": {
+    "merchant_id": "MCH-7721",
+    "sanctions_match_score": 0.12,
+    "note": "Contradictory OFAC watchlist match alert."
+  },
+  "claim": {
+    "claim": "Secondary sanctions watchlist feed reports potential OFAC match (clearance score 0.12).",
+    "attribute_key": "sanctions_match_score",
+    "scope": {
+      "period": "2026-11",
+      "entity": "MCH-7721"
+    },
+    "extracted_value": 0.12,
+    "unit": "score",
+    "source_id": "secondary_watchlist_api",
+    "source_type": "GOVERNMENT_API",
+    "document_file": "adversarial_sanctions_alert.json",
+    "locator": "adversarial_sanctions_alert.json#$.sanctions_match_score"
+  }
+}

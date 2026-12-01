@@ -1,0 +1,63 @@
+{
+  "case_id": "clinical_pa_001",
+  "domain_pack": "clinical_prior_auth",
+  "missing_slots": [
+    "hepatic_function_panel_30d"
+  ],
+  "claims": [
+    {
+      "claim": "CT radiology summary confirms measurable target tumor lesion of 34 mm.",
+      "attribute_key": "tumor_lesion_mm",
+      "scope": {
+        "period": "2026-11",
+        "entity": "PT-9041"
+      },
+      "extracted_value": 34.0,
+      "unit": "mm",
+      "source_id": "hospital_ehr_radiology",
+      "source_type": "EHR_SYSTEM",
+      "document_file": "radiology_summary.json",
+      "locator": "radiology_summary.json#$.target_lesion_mm"
+    },
+    {
+      "claim": "Oncology EHR records ECOG performance status grade 1.",
+      "attribute_key": "ecog_performance_status",
+      "scope": {
+        "period": "2026-11",
+        "entity": "PT-9041"
+      },
+      "extracted_value": 1.0,
+      "unit": "grade",
+      "source_id": "hospital_ehr_oncology",
+      "source_type": "EHR_SYSTEM",
+      "document_file": "ehr_oncology.json",
+      "locator": "ehr_oncology.json#$.ecog_performance_status"
+    },
+    {
+      "claim": "Documented disease progression following first-line platinum chemotherapy.",
+      "attribute_key": "prior_line_therapy_failed",
+      "scope": {
+        "period": "2026-11",
+        "entity": "PT-9041"
+      },
+      "extracted_value": 1.0,
+      "unit": "flag",
+      "source_id": "hospital_ehr_oncology",
+      "source_type": "EHR_SYSTEM",
+      "document_file": "ehr_oncology.json",
+      "locator": "ehr_oncology.json#$.prior_line_therapy_failed"
+    }
+  ],
+  "verified_slot_fixtures": {
+    "hepatic_function_panel_30d": {
+      "mode": "set_attribute",
+      "target_attribute": "hepatic_panel_age_days",
+      "value": 5.0,
+      "claim": "Recent hepatic function panel dated 5 days ago shows normal ALT/AST/Bilirubin.",
+      "source_id": "hospital_ehr_labs",
+      "source_type": "EHR_SYSTEM",
+      "document_file": "ehr_oncology.json",
+      "locator": "ehr_oncology.json#$.hepatic_panel"
+    }
+  }
+}

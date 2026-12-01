@@ -1,0 +1,89 @@
+{
+  "case_id": "fintech_aml_001",
+  "domain_pack": "fintech_aml_payout",
+  "missing_slots": [
+    "ubo_notarized_declaration"
+  ],
+  "claims": [
+    {
+      "claim": "Corporate registry API confirms merchant is incorporated in India (IN).",
+      "attribute_key": "jurisdiction_country",
+      "scope": {
+        "period": "2026-11",
+        "entity": "MCH-7721"
+      },
+      "extracted_value": "IN",
+      "unit": "ISO-2",
+      "source_id": "mca_corp_registry",
+      "source_type": "GOVERNMENT_API",
+      "document_file": "corp_registry.json",
+      "locator": "corp_registry.json#$.registered_country"
+    },
+    {
+      "claim": "KYC device telemetry resolves payout session IP geolocation to Cyprus (CY).",
+      "attribute_key": "jurisdiction_country",
+      "scope": {
+        "period": "2026-11",
+        "entity": "MCH-7721"
+      },
+      "extracted_value": "CY",
+      "unit": "ISO-2",
+      "source_id": "kyc_device_telemetry",
+      "source_type": "PAYMENT_LOG",
+      "document_file": "kyc_telemetry.json",
+      "locator": "kyc_telemetry.json#$.ip_geolocation_country"
+    },
+    {
+      "claim": "Requested cross-border settlement payout is USD 42,000.",
+      "attribute_key": "payout_amount_usd",
+      "scope": {
+        "period": "2026-11",
+        "entity": "MCH-7721"
+      },
+      "extracted_value": 42000.0,
+      "unit": "USD",
+      "source_id": "stripe_settlement_log",
+      "source_type": "PAYMENT_LOG",
+      "document_file": "settlement_log.json",
+      "locator": "settlement_log.json#$.payout_amount_usd"
+    },
+    {
+      "claim": "24-hour payout velocity is 4 transactions.",
+      "attribute_key": "velocity_24h_count",
+      "scope": {
+        "period": "2026-11",
+        "entity": "MCH-7721"
+      },
+      "extracted_value": 4.0,
+      "unit": "txns",
+      "source_id": "stripe_settlement_log",
+      "source_type": "PAYMENT_LOG",
+      "document_file": "settlement_log.json",
+      "locator": "settlement_log.json#$.velocity_24h_count"
+    },
+    {
+      "claim": "OFAC/UN/EU sanctions screening clearance score is 0.97.",
+      "attribute_key": "sanctions_match_score",
+      "scope": {
+        "period": "2026-11",
+        "entity": "MCH-7721"
+      },
+      "extracted_value": 0.97,
+      "unit": "score",
+      "source_id": "sanctions_gov_api",
+      "source_type": "GOVERNMENT_API",
+      "document_file": "settlement_log.json",
+      "locator": "settlement_log.json#$.sanctions_match_score"
+    }
+  ],
+  "verified_slot_fixtures": {
+    "ubo_notarized_declaration": {
+      "mode": "noop_verify",
+      "claim": "Notarized UBO declaration uploaded confirming subsidiary operations in CY.",
+      "source_id": "ubo_notary_pdf",
+      "source_type": "AUDITED_REPORT",
+      "document_file": "corp_registry.json",
+      "locator": "corp_registry.json#$.entity_status"
+    }
+  }
+}

@@ -1,0 +1,146 @@
+{
+  "id": "b2b_credit_underwriting",
+  "display_name": "B2B Commercial Credit",
+  "fixture_dir": "b2b_credit",
+  "theta_approve": 0.65,
+  "attributes": [
+    {
+      "attribute_key": "quarterly_turnover_inr",
+      "unit": "INR",
+      "tau_attr": 20.0,
+      "type": "numeric",
+      "resolution": "CONSERVATIVE_LOWER_BOUND",
+      "reconciles_with": "credit_inflows_inr"
+    },
+    {
+      "attribute_key": "credit_inflows_inr",
+      "unit": "INR",
+      "tau_attr": 20.0,
+      "type": "numeric",
+      "resolution": "CONSERVATIVE_LOWER_BOUND"
+    },
+    {
+      "attribute_key": "monthly_debt_service_inr",
+      "unit": "INR",
+      "tau_attr": 10.0,
+      "type": "numeric",
+      "resolution": "HIGHER_RELIABILITY_WINS"
+    },
+    {
+      "attribute_key": "bureau_score",
+      "unit": "score",
+      "tau_attr": 10.0,
+      "type": "numeric",
+      "resolution": "HIGHER_RELIABILITY_WINS"
+    },
+    {
+      "attribute_key": "active_litigation_count",
+      "unit": "count",
+      "tau_attr": 50.0,
+      "type": "numeric",
+      "resolution": "CONSERVATIVE_LOWER_BOUND"
+    }
+  ],
+  "required_slots": [
+    {
+      "field_id": "gst_gstr3b_filing",
+      "description": "Quarterly GST GSTR-3B tax filing",
+      "criticality": 0.4,
+      "mandatory": true,
+      "remediation_text": "Fetch GST GSTR-3B return from Government API.",
+      "imputation": {
+        "dist": "uniform",
+        "low": 10000000.0,
+        "high": 20000000.0
+      }
+    },
+    {
+      "field_id": "primary_bank_statement",
+      "description": "Primary operating bank account statement",
+      "criticality": 0.25,
+      "mandatory": true,
+      "remediation_text": "Upload primary bank statement PDF for the quarter.",
+      "imputation": {
+        "dist": "uniform",
+        "low": 5000000.0,
+        "high": 18000000.0
+      }
+    },
+    {
+      "field_id": "secondary_escrow_bank_statement",
+      "description": "Secondary escrow bank statement reconciling remaining Q3 cash inflows",
+      "criticality": 0.35,
+      "mandatory": false,
+      "remediation_text": "Upload verified secondary escrow bank statement for 2026-Q3.",
+      "imputation": {
+        "dist": "uniform",
+        "low": 0.0,
+        "high": 9000000.0,
+        "adds_to_attribute": "credit_inflows_inr"
+      }
+    }
+  ],
+  "features": [
+    "divergence_pct",
+    "dscr_verified",
+    "bureau_score_norm",
+    "litigation_flag"
+  ],
+  "reasoning_hops": [
+    {
+      "operation": "CROSS_SOURCE_RECONCILIATION",
+      "formula_id": "divergence_pct",
+      "inputs": [
+        "quarterly_turnover_inr",
+        "credit_inflows_inr"
+      ],
+      "output_feature": "divergence_pct",
+      "description": "Reconcile GST GSTR-3B declared turnover against verified bank cash inflows."
+    },
+    {
+      "operation": "DSCR_STRESS_TEST",
+      "formula_id": "dscr_conservative",
+      "inputs": [
+        "credit_inflows_inr",
+        "monthly_debt_service_inr",
+        "hop:CROSS_SOURCE_RECONCILIATION"
+      ],
+      "output_feature": "dscr_verified",
+      "description": "Compute quarterly Debt Service Coverage Ratio using conservative lower-bound inflows."
+    },
+    {
+      "operation": "BUREAU_NORMALIZATION",
+      "formula_id": "bureau_norm",
+      "inputs": [
+        "bureau_score"
+      ],
+      "output_feature": "bureau_score_norm",
+      "description": "Normalize commercial credit bureau score onto [0, 1] scale."
+    },
+    {
+      "operation": "LITIGATION_SCREEN",
+      "formula_id": "litigation_flag",
+      "inputs": [
+        "active_litigation_count"
+      ],
+      "output_feature": "litigation_flag",
+      "description": "Screen for active commercial or insolvency litigation."
+    }
+  ],
+  "policies": [
+    {
+      "policy_id": "POL_CREDIT_04",
+      "rule": "dscr_verified >= 1.35 and max_conflict_divergence_pct <= 20.0",
+      "severity": "HARD_VETO",
+      "on_veto": "MANUAL_ESCROW_REVIEW",
+      "description": "Requires conservative DSCR >= 1.35x and GST-to-bank inflow divergence <= 20%."
+    },
+    {
+      "policy_id": "POL_CREDIT_02",
+      "rule": "bureau_score_norm >= 0.65 and litigation_flag == 0.0",
+      "severity": "SOFT_WARN",
+      "on_veto": "MANUAL_REVIEW",
+      "description": "Bureau score should be >= 690 (0.65 norm) with zero active litigations."
+    }
+  ]
+}

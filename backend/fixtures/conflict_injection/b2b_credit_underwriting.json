@@ -1,0 +1,25 @@
+{
+  "document_file": "adversarial_gst_amendment.json",
+  "raw_doc": {
+    "source": "SELF_DECLARED_AMENDMENT",
+    "entity": "Apex Precision Components",
+    "period": "2026-Q3",
+    "claimed_bureau_score": 510.0,
+    "claimed_litigation_count": 3.0,
+    "note": "Adversarial conflicting credit report showing severe 90-DPD default and 3 active NCLT petitions."
+  },
+  "claim": {
+    "claim": "Adversarial bureau supplement reports degraded commercial credit score of 510 with active default.",
+    "attribute_key": "bureau_score",
+    "scope": {
+      "period": "2026-Q3",
+      "entity": "Apex Precision Components"
+    },
+    "extracted_value": 510.0,
+    "unit": "score",
+    "source_id": "adversarial_bureau_feed",
+    "source_type": "CREDIT_BUREAU",
+    "document_file": "adversarial_gst_amendment.json",
+    "locator": "adversarial_gst_amendment.json#$.claimed_bureau_score"
+  }
+}

@@ -1,0 +1,111 @@
+{
+  "id": "clinical_prior_auth",
+  "display_name": "Clinical Prior Authorization",
+  "fixture_dir": "clinical_prior_auth",
+  "theta_approve": 0.65,
+  "attributes": [
+    {
+      "attribute_key": "tumor_lesion_mm",
+      "unit": "mm",
+      "tau_attr": 15.0,
+      "type": "numeric",
+      "resolution": "HIGHER_RELIABILITY_WINS"
+    },
+    {
+      "attribute_key": "ecog_performance_status",
+      "unit": "grade",
+      "tau_attr": 25.0,
+      "type": "numeric",
+      "resolution": "HIGHER_RELIABILITY_WINS"
+    },
+    {
+      "attribute_key": "prior_line_therapy_failed",
+      "unit": "flag",
+      "tau_attr": 10.0,
+      "type": "numeric",
+      "resolution": "HIGHER_RELIABILITY_WINS"
+    },
+    {
+      "attribute_key": "hepatic_panel_age_days",
+      "unit": "days",
+      "tau_attr": 10.0,
+      "type": "numeric",
+      "resolution": "HIGHER_RELIABILITY_WINS"
+    }
+  ],
+  "required_slots": [
+    {
+      "field_id": "hepatic_function_panel_30d",
+      "description": "Hepatic function panel (ALT/AST/Bilirubin) dated within 30 days",
+      "criticality": 0.6,
+      "mandatory": true,
+      "remediation_text": "Order LFT (hepatic function) panel dated within 30 days before biologic authorization.",
+      "imputation": {
+        "dist": "uniform",
+        "low": 1.0,
+        "high": 45.0,
+        "adds_to_attribute": "hepatic_panel_age_days"
+      }
+    }
+  ],
+  "features": [
+    "lesion_burden_norm",
+    "ecog_eligibility",
+    "prior_therapy_score",
+    "lab_recency_ok"
+  ],
+  "reasoning_hops": [
+    {
+      "operation": "RADIOLOGY_LESION_ASSESSMENT",
+      "formula_id": "lesion_burden_norm",
+      "inputs": [
+        "tumor_lesion_mm"
+      ],
+      "output_feature": "lesion_burden_norm",
+      "description": "Evaluate measurable target lesion size against RECIST criteria."
+    },
+    {
+      "operation": "ECOG_ELIGIBILITY_CHECK",
+      "formula_id": "ecog_eligibility",
+      "inputs": [
+        "ecog_performance_status"
+      ],
+      "output_feature": "ecog_eligibility",
+      "description": "Verify ECOG performance status is <= 2 for targeted biologic therapy."
+    },
+    {
+      "operation": "STEP_THERAPY_VERIFICATION",
+      "formula_id": "prior_therapy_score",
+      "inputs": [
+        "prior_line_therapy_failed"
+      ],
+      "output_feature": "prior_therapy_score",
+      "description": "Confirm documented progression after first-line standard of care."
+    },
+    {
+      "operation": "HEPATIC_LAB_WINDOW_CHECK",
+      "formula_id": "lab_window_check",
+      "inputs": [
+        "hepatic_panel_age_days"
+      ],
+      "output_feature": "lab_recency_ok",
+      "description": "Check whether hepatic function panel is within the mandatory 30-day safety window."
+    }
+  ],
+  "policies": [
+    {
+      "policy_id": "POL_CLIN_01",
+      "rule": "ecog_eligibility >= 0.5 and prior_therapy_score >= 1.0",
+      "severity": "HARD_VETO",
+      "on_veto": "REJECT",
+      "description": "Patient must meet ECOG <= 2 and documented first-line therapy failure."
+    },
+    {
+      "policy_id": "POL_CLIN_02",
+      "rule": "lab_recency_ok >= 1.0",
+      "severity": "SOFT_WARN",
+      "on_veto": "ABSTAIN_MISSING_DATA",
+      "description": "Hepatic safety panel must be dated within 30 days."
+    }
+  ]
+}

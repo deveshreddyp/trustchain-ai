@@ -1,0 +1,30 @@
+services:
+  backend:
+    build: ./backend
+    ports:
+      - "8000:8000"
+    environment:
+      - OFFLINE_MODE=true
+      - SEED=42
+      - DB_PATH=/app/data/trustchain.db
+      - NLI_BACKEND=auto
+    volumes:
+      - trustchain_data:/app/data
+      - trustchain_models:/app/models
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/v1/health')"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+
+  frontend:
+    build: ./frontend
+    ports:
+      - "3000:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+
+volumes:
+  trustchain_data:
+  trustchain_models:
