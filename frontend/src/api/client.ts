@@ -27,10 +27,15 @@ async function req<T>(path: string, init?: RequestInit): Promise<T> {
 
 export const api = {
   health: () => req<HealthResponse>("/health"),
-  evaluate: (domain_pack: string, inject_conflict = false) =>
+  evaluate: (domain_pack: string, inject_conflict = false, documents?: Record<string, any>[]) =>
     req<EvaluateResponse>("/decisions/evaluate", {
       method: "POST",
-      body: JSON.stringify({ domain_pack, case_id: domain_pack, inject_conflict }),
+      body: JSON.stringify({
+        domain_pack,
+        case_id: domain_pack,
+        inject_conflict,
+        ...(documents ? { documents } : {}),
+      }),
     }),
   getTrace: (traceId: string) => req<Record<string, any>>(`/decisions/${traceId}`),
   counterfactual: (traceId: string, resolve_fields: Record<string, "VERIFIED" | "MISSING">) =>

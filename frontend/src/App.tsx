@@ -1,5 +1,5 @@
-import React, { useEffect } from "react";
-import { Play, RotateCcw, Shield } from "lucide-react";
+import React, { useEffect, useState } from "react";
+import { FileEdit, Play, RotateCcw, Shield } from "lucide-react";
 import { api } from "./api/client";
 import { useAuditStream } from "./hooks/useAuditStream";
 import { RightTab, useTrustChainStore } from "./store/useTrustChainStore";
@@ -9,6 +9,7 @@ import { UncertaintyPanel } from "./components/UncertaintyPanel";
 import { OutcomePanel } from "./components/OutcomePanel";
 import { TamperVerifier } from "./components/TamperVerifier";
 import { ConflictInjectorButton } from "./components/ConflictInjectorButton";
+import { CustomCaseModal } from "./components/CustomCaseModal";
 
 const DOMAINS = [
   { id: "b2b_credit_underwriting", label: "B2B Credit (Hero)" },
@@ -25,6 +26,7 @@ const TABS: { id: RightTab; label: string }[] = [
 
 export default function App() {
   useAuditStream("global");
+  const [customOpen, setCustomOpen] = useState(false);
   const {
     health,
     domainPack,
@@ -108,6 +110,15 @@ export default function App() {
           <ConflictInjectorButton />
 
           <button
+            type="button"
+            onClick={() => setCustomOpen(true)}
+            className="flex items-center gap-1.5 rounded-lg border border-indigo-700 bg-indigo-950/60 px-3 py-1.5 text-xs font-semibold text-indigo-200 hover:bg-indigo-900/70"
+          >
+            <FileEdit className="h-3.5 w-3.5 text-indigo-400" />
+            Custom Case
+          </button>
+
+          <button
             onClick={reset}
             title="Reset Demo DB"
             className="rounded-lg border border-slate-700 bg-slate-900 p-1.5 text-slate-300 hover:bg-slate-800"
@@ -154,6 +165,8 @@ export default function App() {
           </div>
         </section>
       </main>
+
+      <CustomCaseModal open={customOpen} onClose={() => setCustomOpen(false)} />
     </div>
   );
 }

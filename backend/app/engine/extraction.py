@@ -2,13 +2,27 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from pathlib import Path
 from typing import Any
+
+from pydantic import BaseModel, Field
 
 from app.config import settings
 from app.engine.domain_pack import DomainPack
 from app.schemas import EvidenceClaim, SourceProvenance, SourceType
 from app.storage.state_store import StateStore
+
+
+class _ExtractedClaimPayload(BaseModel):
+    claim: str
+    attribute_key: str | None = None
+    scope: dict[str, str] = Field(default_factory=dict)
+    extracted_value: float | str | None = None
+    unit: str | None = None
+    source_id: str
+    source_type: SourceType = SourceType.SELF_DECLARED
+    locator: str = "inline#0"
 
 
 def sha256_file(path: Path) -> str:
@@ -71,24 +85,35 @@ def _try_gemini_extract(documents: list[dict[str, Any]], pack: DomainPack) -> li
         from google import genai  # type: ignore
 
         client = genai.Client(api_key=settings.GEMINI_API_KEY)
-        attr_keys = [a.attribute_key for a in pack.attributes]
-        prompt = (
-            f"Extract structured evidence claims for domain {pack.id}. "
-            f"Allowed attribute_key values: {attr_keys}. "
-            f"Return strictly a JSON array of objects with keys: "
-            f"claim, attribute_key, scope, extracted_value, unit, source_id, source_type, locator. "
-            f"Documents: {json.dumps(documents)}"
-        )
-        for _ in range(2):  # try once, retry once
+    except Exception:
+        return None
+
+    attr_keys = [a.attribute_key for a in pack.attributes]
+    prompt = (
+        f"Extract structured evidence claims for domain {pack.id}. "
+        f"Allowed attribute_key values: {attr_keys}. "
+        f"Return strictly a JSON array of objects with keys: "
+        f"claim, attribute_key, scope, extracted_value, unit, source_id, source_type, locator. "
+        f"Documents: {json.dumps(documents)}"
+    )
+    for _ in range(2):  # try once, retry once on API/JSON/Pydantic validation failure
+        try:
             resp = client.models.generate_content(model="gemini-2.5-flash", contents=prompt)
             text = (resp.text or "").strip()
             if text.startswith("```"):
-                text = text.strip("`").lstrip("json").strip()
+                text = re.sub(r"^```(?:json)?\s*|\s*```$", "", text, flags=re.IGNORECASE).strip()
             parsed = json.loads(text)
-            if isinstance(parsed, list) and parsed:
-                return parsed
-    except Exception:
-        return None
+            if not isinstance(parsed, list) or not parsed:
+                continue
+            validated: list[dict[str, Any]] = []
+            for item in parsed:
+                obj = _ExtractedClaimPayload.model_validate(item)
+                dumped = obj.model_dump()
+                dumped["source_type"] = obj.source_type.value
+                validated.append(dumped)
+            return validated
+        except Exception:
+            continue
     return None
 
 
@@ -112,7 +137,15 @@ def extract_evidence(
     if documents:
         # Check if user passed pre-structured manual claims or raw docs for Gemini
         if all("claim" in d and "source_id" in d for d in documents):
-            raw_claims = documents
+            validated_manual: list[dict[str, Any]] = []
+            for d in documents:
+                obj = _ExtractedClaimPayload.model_validate(d)
+                dumped = obj.model_dump()
+                dumped["source_type"] = obj.source_type.value
+                if "document_file" in d:
+                    dumped["document_file"] = d["document_file"]
+                validated_manual.append(dumped)
+            raw_claims = validated_manual
             backend = "manual"
         else:
             gem = _try_gemini_extract(documents, pack)
@@ -128,8 +161,9 @@ def extract_evidence(
 
     claims: list[EvidenceClaim] = []
     for idx, c in enumerate(raw_claims, start=1):
-        if "document_file" in c:
-            doc_path = case_dir / c["document_file"]
+        doc_file = c.get("document_file")
+        if doc_file and (case_dir / doc_file).exists():
+            doc_path = case_dir / doc_file
             doc_hash = sha256_file(doc_path)
         else:
             raw_bytes = json.dumps(c, sort_keys=True).encode("utf-8")
