@@ -4,6 +4,7 @@ import hashlib
 import math
 import re
 from functools import lru_cache
+from pathlib import Path
 from typing import Any
 
 from app.config import settings
@@ -43,42 +44,56 @@ class NLIScorer:
         self._init_backend(requested_backend)
 
     def _init_backend(self, requested: str) -> None:
-        if requested == "heuristic" or settings.OFFLINE_MODE:
-            # Check if cached local ONNX/transformers exists only if explicitly requested
-            if requested in ("onnx", "transformers"):
-                pass
-            else:
-                self.backend = "heuristic"
-                return
+        if requested == "heuristic":
+            self.backend = "heuristic"
+            return
 
         if requested in ("auto", "onnx"):
             try:
                 from optimum.onnxruntime import ORTModelForSequenceClassification  # type: ignore
                 from transformers import AutoTokenizer  # type: ignore
 
-                self._tokenizer = AutoTokenizer.from_pretrained(
-                    settings.NLI_MODEL_ID, cache_dir=settings.MODELS_DIR, local_files_only=settings.OFFLINE_MODE
-                )
-                self._model = ORTModelForSequenceClassification.from_pretrained(
-                    settings.NLI_MODEL_ID,
-                    export=True,
-                    cache_dir=settings.MODELS_DIR,
-                    local_files_only=settings.OFFLINE_MODE,
-                )
-                self.backend = "onnx"
-                return
+                local_onnx_dir = Path(settings.MODELS_DIR) / "deberta-v3-onnx"
+                if local_onnx_dir.exists() and any(local_onnx_dir.glob("*.onnx")):
+                    self._tokenizer = AutoTokenizer.from_pretrained(
+                        str(local_onnx_dir), local_files_only=True
+                    )
+                    self._model = ORTModelForSequenceClassification.from_pretrained(
+                        str(local_onnx_dir), local_files_only=True
+                    )
+                    self.backend = "onnx"
+                    return
+
+                if not settings.OFFLINE_MODE or requested == "onnx":
+                    self._tokenizer = AutoTokenizer.from_pretrained(
+                        settings.NLI_MODEL_ID,
+                        cache_dir=settings.MODELS_DIR,
+                        local_files_only=settings.OFFLINE_MODE,
+                    )
+                    self._model = ORTModelForSequenceClassification.from_pretrained(
+                        settings.NLI_MODEL_ID,
+                        export=True,
+                        cache_dir=settings.MODELS_DIR,
+                        local_files_only=settings.OFFLINE_MODE,
+                    )
+                    self.backend = "onnx"
+                    return
             except Exception:
                 pass
 
-        if requested in ("auto", "transformers"):
+        if requested in ("auto", "transformers") and (not settings.OFFLINE_MODE or requested == "transformers"):
             try:
                 from transformers import AutoModelForSequenceClassification, AutoTokenizer  # type: ignore
 
                 self._tokenizer = AutoTokenizer.from_pretrained(
-                    settings.NLI_MODEL_ID, cache_dir=settings.MODELS_DIR, local_files_only=settings.OFFLINE_MODE
+                    settings.NLI_MODEL_ID,
+                    cache_dir=settings.MODELS_DIR,
+                    local_files_only=settings.OFFLINE_MODE,
                 )
                 self._model = AutoModelForSequenceClassification.from_pretrained(
-                    settings.NLI_MODEL_ID, cache_dir=settings.MODELS_DIR, local_files_only=settings.OFFLINE_MODE
+                    settings.NLI_MODEL_ID,
+                    cache_dir=settings.MODELS_DIR,
+                    local_files_only=settings.OFFLINE_MODE,
                 )
                 self.backend = "transformers"
                 return
