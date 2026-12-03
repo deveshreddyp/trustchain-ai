@@ -64,13 +64,15 @@ def refit_temperature(
     scales: list[float] | None = None,
 ) -> float:
     """M11: Grid-search NLL minimization over [0.5, 3.0] step 0.01 when N >= 20."""
-    if len(z_values) < 20:
+    n = len(z_values)
+    if n < 20:
         return float(current_T)
     z = np.asarray(z_values, dtype=float)
     y = np.asarray(y_values, dtype=float)
     s = np.asarray(scales, dtype=float) if scales is not None else None
     grid = np.round(np.arange(0.50, 3.005, 0.01), 2)
     eps = 1e-12
+    prior_weight = 0.02 if n < 100 else 0.0
     best_T = float(current_T)
     best_nll = float("inf")
     for T in grid:
@@ -81,8 +83,9 @@ def refit_temperature(
             nll = -float(np.mean(y * np.log(c) + (1.0 - y) * np.log(1.0 - c)))
         else:
             nll = -float(np.mean(y * np.log(p + eps) + (1.0 - y) * np.log(1.0 - p + eps)))
-        if nll < best_nll:
-            best_nll = nll
+        loss = nll + prior_weight * ((float(T) - 1.0) ** 2)
+        if loss < best_nll:
+            best_nll = loss
             best_T = float(T)
     return round(best_T, 2)
 

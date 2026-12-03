@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+from contextlib import asynccontextmanager
 from typing import Any
 from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
@@ -23,7 +24,22 @@ from app.sim.reset_demo import reset_demo
 from app.storage.audit_ledger import AuditLedger, DuplicateOutcomeError
 from app.storage.state_store import StateStore
 
-app = FastAPI(title="TrustChain AI — Self-Auditing Epistemic Decision Engine", version="2.0.0")
+_main_loop: asyncio.AbstractEventLoop | None = None
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    global _main_loop
+    _main_loop = asyncio.get_running_loop()
+    yield
+    _main_loop = None
+
+
+app = FastAPI(
+    title="TrustChain AI — Self-Auditing Epistemic Decision Engine",
+    version="2.0.0",
+    lifespan=lifespan,
+)
 
 app.add_middleware(
     CORSMiddleware,
@@ -43,24 +59,60 @@ _graph_cache: dict[str, dict[str, Any]] = {}
 
 
 async def _broadcast_ws(channel: str, event: dict[str, Any]) -> None:
-    targets = list(_ws_clients.get(channel, [])) + list(_ws_clients.get("global", []))
-    dead: list[tuple[str, WebSocket]] = []
-    for ws in targets:
-        try:
-            await ws.send_json(event)
-        except Exception:
-            dead.append((channel, ws))
-    for ch, ws in dead:
-        if ch in _ws_clients and ws in _ws_clients[ch]:
-            _ws_clients[ch].remove(ws)
+    channels = [channel] if channel == "global" else [channel, "global"]
+    for ch in channels:
+        dead: list[WebSocket] = []
+        for ws in list(_ws_clients.get(ch, [])):
+            try:
+                await ws.send_json(event)
+            except Exception:
+                dead.append(ws)
+        for ws in dead:
+            if ch in _ws_clients and ws in _ws_clients[ch]:
+                _ws_clients[ch].remove(ws)
 
 
 def _sync_emit(channel: str, event: dict[str, Any]) -> None:
+    if _main_loop is not None and _main_loop.is_running():
+        try:
+            running = asyncio.get_running_loop()
+            if running is _main_loop:
+                running.create_task(_broadcast_ws(channel, event))
+                return
+        except RuntimeError:
+            pass
+        asyncio.run_coroutine_threadsafe(_broadcast_ws(channel, event), _main_loop)
+        return
     try:
         loop = asyncio.get_running_loop()
         loop.create_task(_broadcast_ws(channel, event))
     except RuntimeError:
         pass
+
+
+def _reconstruct_documents(trace_dict: dict[str, Any]) -> list[dict[str, Any]] | None:
+    """Reconstruct structured documents from a stored trace's 1_evidence_used claims."""
+    evidence = trace_dict.get("1_evidence_used") or []
+    if not evidence:
+        return None
+    docs: list[dict[str, Any]] = []
+    for ev in evidence:
+        prov = ev.get("source_provenance") or {}
+        if "claim" not in ev or "source_id" not in prov:
+            continue
+        docs.append(
+            {
+                "claim": ev["claim"],
+                "attribute_key": ev.get("attribute_key"),
+                "scope": ev.get("scope", {}),
+                "extracted_value": ev.get("extracted_value"),
+                "unit": ev.get("unit"),
+                "source_id": prov["source_id"],
+                "source_type": prov.get("source_type", "SELF_DECLARED"),
+                "locator": prov.get("locator", "inline#0"),
+            }
+        )
+    return docs or None
 
 
 @app.get("/api/v1/health")
@@ -109,8 +161,9 @@ def get_decision_graph(trace_id: str) -> dict[str, Any]:
     trace = ledger.export_trace(trace_id)
     if trace is None:
         raise HTTPException(status_code=404, detail={"error": {"code": "NOT_FOUND", "message": "Trace not found"}})
-    # Rebuild lightweight graph if not cached
-    res = orchestrator.evaluate(domain_pack_id=trace["domain_pack"], write_ledger=False)
+    # Rebuild lightweight graph from stored claims if not cached
+    docs = _reconstruct_documents(trace)
+    res = orchestrator.evaluate(domain_pack_id=trace["domain_pack"], documents=docs, write_ledger=False)
     return res["graph"]
 
 
@@ -119,9 +172,12 @@ def run_counterfactual(trace_id: str, req: CounterfactualRequest) -> dict[str, A
     rec = ledger.get_decision_record(trace_id)
     if rec is None:
         raise HTTPException(status_code=404, detail={"error": {"code": "NOT_FOUND", "message": "Trace not found"}})
-    domain = rec["trace_dict"]["domain_pack"]
+    trace_dict = rec["trace_dict"]
+    domain = trace_dict["domain_pack"]
+    docs = _reconstruct_documents(trace_dict)
     sim = orchestrator.evaluate(
         domain_pack_id=domain,
+        documents=docs,
         inject_conflict=req.include_injection,
         resolve_fields=req.resolve_fields,
         exclude_evidence=req.exclude_evidence,
@@ -176,12 +232,13 @@ def get_verify_chain() -> dict[str, Any]:
 
 
 @app.get("/api/v1/calibration/metrics")
-def get_calibration_metrics() -> dict[str, Any]:
-    window = store.get_calibration_window(limit=settings.CONFORMAL_WINDOW)
+def get_calibration_metrics(domain: str = "b2b_credit_underwriting") -> dict[str, Any]:
+    window = store.get_calibration_window(limit=settings.CONFORMAL_WINDOW, domain=domain)
     ece, bins = compute_ece([w["c"] for w in window], [w["y"] for w in window], n_bins=10)
     return {
-        "calibration_state": store.get_calibration_state(),
-        "history": store.get_metrics_history(),
+        "domain": domain,
+        "calibration_state": store.get_calibration_state(domain=domain),
+        "history": store.get_metrics_history(domain=domain),
         "reliability_bins": bins,
         "window_size": len(window),
         "window_ece": ece,

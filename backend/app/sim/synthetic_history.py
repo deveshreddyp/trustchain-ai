@@ -132,11 +132,11 @@ def generate_synthetic_splits(
 
 
 def bootstrap_domain_models(store: StateStore, seed: int = settings.SEED) -> dict[str, ScoringModel]:
-    """Fit and persist initial ScoringModels for all 3 domains and initialize conformal cold-start q_hat."""
+    """Fit and persist initial ScoringModels for all 3 domains and initialize per-domain conformal cold-start q_hat."""
     models: dict[str, ScoringModel] = {}
     for domain in ("b2b_credit_underwriting", "clinical_prior_auth", "fintech_aml_payout"):
         split = generate_synthetic_splits(domain, seed=seed)
-        # Fit with small L2 (0.05) on small 45-row train split -> genuine initial over-confidence
+        # Fit with small L2 (0.005) on small 24-row train split -> genuine initial over-confidence
         # (documented openly in docs/fixture_notes.md)
         model = ScoringModel.fit(domain, split.feature_names, split.X_train, split.y_train, l2_lambda=0.005)
         model.save(store)
@@ -144,19 +144,22 @@ def bootstrap_domain_models(store: StateStore, seed: int = settings.SEED) -> dic
         # Ensure unreliable source exists in state store
         store.get_or_create_source(split.unreliable_source_id, split.unreliable_source_type)
 
-    # Initialize cold-start conformal q_hat from hero domain calibration split
-    hero_split = generate_synthetic_splits("b2b_credit_underwriting", seed=seed)
-    hero_model = models["b2b_credit_underwriting"]
-    cal_scores: list[float] = []
-    for i in range(len(hero_split.X_cal)):
-        fdict = {hero_split.feature_names[j]: float(hero_split.X_cal[i, j]) for j in range(len(hero_split.feature_names))}
-        z, _, _ = hero_model.logit(fdict)
-        p = temperature_scaled_prob(z, 1.0)
-        c = calibrated_confidence(p, 0.85, 0.0, 0.0)
-        y_i = int(hero_split.y_cal[i])
-        s = (1.0 - c) if y_i == 1 else c
-        cal_scores.append(s)
+        cal_scores: list[float] = []
+        for i in range(len(split.X_cal)):
+            fdict = {split.feature_names[j]: float(split.X_cal[i, j]) for j in range(len(split.feature_names))}
+            z, _, _ = model.logit(fdict)
+            p = temperature_scaled_prob(z, 1.0)
+            c = calibrated_confidence(p, 0.85, 0.0, 0.0)
+            y_i = int(split.y_cal[i])
+            s = (1.0 - c) if y_i == 1 else c
+            cal_scores.append(s)
 
-    q_hat_init = compute_q_hat(cal_scores, settings.ALPHA_TARGET)
-    store.set_calibration_state(temperature=1.0, alpha_t=settings.ALPHA_TARGET, q_hat=q_hat_init, cold_start=True)
+        q_hat_init = compute_q_hat(cal_scores, settings.ALPHA_TARGET)
+        store.set_calibration_state(
+            temperature=1.0,
+            alpha_t=settings.ALPHA_TARGET,
+            q_hat=q_hat_init,
+            cold_start=True,
+            domain=domain,
+        )
     return models

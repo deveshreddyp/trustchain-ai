@@ -74,7 +74,7 @@ def run_replay(
     from app.schemas import SourceType
     store.get_or_create_source(gov_id, SourceType.GOVERNMENT_API)
 
-    cal_state = store.get_calibration_state()
+    cal_state = store.get_calibration_state(domain=domain)
     T = cal_state["temperature"]
     alpha_t = cal_state["alpha_t"]
     q_hat = cal_state["q_hat"]
@@ -83,7 +83,7 @@ def run_replay(
     ece_0, brier_0, cov_0, bins_0 = _eval_on_held_out(
         model, split.feature_names, split.X_eval, split.y_eval, T, q_hat
     )
-    store.append_metrics_snapshot(ece_0, brier_0, cov_0, T, alpha_t)
+    store.append_metrics_snapshot(ece_0, brier_0, cov_0, T, alpha_t, domain=domain)
 
     steps: list[dict[str, Any]] = []
     for idx, case in enumerate(split.replay_cases[:n], start=1):
@@ -111,6 +111,7 @@ def run_replay(
             set_issued=list(cset),
             nonconformity=nonconf,
             scale=mean_rel,
+            domain=domain,
         )
 
         # Update source Betas (M12)
@@ -120,7 +121,7 @@ def run_replay(
             src_updates.append(upd)
 
         # Refit temperature (M11) & ACI alpha_t (M10) & q_hat (M9)
-        window = store.get_calibration_window(limit=settings.CONFORMAL_WINDOW)
+        window = store.get_calibration_window(limit=settings.CONFORMAL_WINDOW, domain=domain)
         T = refit_temperature(
             [w["z"] for w in window],
             [w["y"] for w in window],
@@ -133,13 +134,13 @@ def run_replay(
             cold_start = False
         else:
             cold_start = True
-        store.set_calibration_state(T, alpha_t, q_hat, cold_start)
+        store.set_calibration_state(T, alpha_t, q_hat, cold_start, domain=domain)
 
         # Evaluate on FIXED held-out set
         ece_k, brier_k, cov_k, bins_k = _eval_on_held_out(
             model, split.feature_names, split.X_eval, split.y_eval, T, q_hat, mean_rel=0.86
         )
-        store.append_metrics_snapshot(ece_k, brier_k, cov_k, T, alpha_t)
+        store.append_metrics_snapshot(ece_k, brier_k, cov_k, T, alpha_t, domain=domain)
 
         _, _, r_bad_after = store.get_or_create_source(split.unreliable_source_id, split.unreliable_source_type)
         step_payload = {

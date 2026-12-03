@@ -229,7 +229,7 @@ class TrustChainOrchestrator:
         def node_uncertainty(st: PipelineState) -> PipelineState:
             t0 = time.perf_counter()
             _emit("STAGE_STARTED", 3, {"node": "quantify_uncertainty"})
-            cal = self.store.get_calibration_state()
+            cal = self.store.get_calibration_state(domain=st["pack"].id)
             T = cal["temperature"]
             alpha_t = cal["alpha_t"]
             q_hat = cal["q_hat"]
@@ -522,7 +522,8 @@ class TrustChainOrchestrator:
         )
 
         # Calibration & Source Beta updates (M10, M11, M12)
-        cal_old = self.store.get_calibration_state()
+        domain_id = trace.domain_pack
+        cal_old = self.store.get_calibration_state(domain=domain_id)
         shrink_scale = (
             trace.uncertainty.mean_source_reliability
             * (1.0 - trace.uncertainty.aleatoric_conflict)
@@ -536,6 +537,7 @@ class TrustChainOrchestrator:
             set_issued=list(trace.uncertainty.conformal_prediction_set),
             nonconformity=nonconf,
             scale=shrink_scale,
+            domain=domain_id,
         )
 
         source_updates: list[SourceUpdate] = []
@@ -549,7 +551,7 @@ class TrustChainOrchestrator:
                 upd = self.store.update_source_beta(sid, accurate=bool(inferred_sources[sid]), at_seq=seq)
                 source_updates.append(SourceUpdate(**upd))
 
-        window = self.store.get_calibration_window(limit=settings.CONFORMAL_WINDOW)
+        window = self.store.get_calibration_window(limit=settings.CONFORMAL_WINDOW, domain=domain_id)
         T_new = refit_temperature(
             [w["z"] for w in window],
             [w["y"] for w in window],
@@ -563,7 +565,7 @@ class TrustChainOrchestrator:
         else:
             q_hat_new = cal_old["q_hat"]
             cold_start = True
-        self.store.set_calibration_state(T_new, alpha_new, q_hat_new, cold_start)
+        self.store.set_calibration_state(T_new, alpha_new, q_hat_new, cold_start, domain=domain_id)
 
         # Rolling metrics snapshot
         win_probs = [w["c"] for w in window]
@@ -575,7 +577,7 @@ class TrustChainOrchestrator:
             / max(len(window), 1),
             4,
         )
-        self.store.append_metrics_snapshot(ece_roll, brier_roll, cov_roll, T_new, alpha_new)
+        self.store.append_metrics_snapshot(ece_roll, brier_roll, cov_roll, T_new, alpha_new, domain=domain_id)
 
         cal_update = CalibrationUpdate(
             T_old=cal_old["temperature"],

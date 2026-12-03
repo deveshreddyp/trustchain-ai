@@ -9,6 +9,8 @@ from typing import Any, Iterator
 
 from app.schemas import SOURCE_TYPE_PRIORS, SourceType
 
+DEFAULT_DOMAIN = "b2b_credit_underwriting"
+
 
 SCHEMA_SQL = """
 PRAGMA journal_mode = WAL;
@@ -31,7 +33,7 @@ CREATE TABLE IF NOT EXISTS source_history (
 );
 
 CREATE TABLE IF NOT EXISTS calibration_state (
-    id INTEGER PRIMARY KEY CHECK (id = 1),
+    domain TEXT PRIMARY KEY,
     temperature REAL NOT NULL,
     alpha_t REAL NOT NULL,
     q_hat REAL NOT NULL,
@@ -40,6 +42,7 @@ CREATE TABLE IF NOT EXISTS calibration_state (
 
 CREATE TABLE IF NOT EXISTS calibration_window (
     seq INTEGER PRIMARY KEY AUTOINCREMENT,
+    domain TEXT NOT NULL DEFAULT 'b2b_credit_underwriting',
     trace_id TEXT NOT NULL,
     z REAL NOT NULL,
     c REAL NOT NULL,
@@ -51,6 +54,7 @@ CREATE TABLE IF NOT EXISTS calibration_window (
 
 CREATE TABLE IF NOT EXISTS metrics_history (
     seq INTEGER PRIMARY KEY AUTOINCREMENT,
+    domain TEXT NOT NULL DEFAULT 'b2b_credit_underwriting',
     ece REAL NOT NULL,
     brier REAL NOT NULL,
     coverage REAL NOT NULL,
@@ -87,13 +91,51 @@ class StateStore:
     def _init_db(self) -> None:
         with self._connect() as conn:
             conn.executescript(SCHEMA_SQL)
-            cols = {r["name"] for r in conn.execute("PRAGMA table_info(calibration_window)").fetchall()}
-            if "scale" not in cols:
+            cal_cols = {r["name"] for r in conn.execute("PRAGMA table_info(calibration_state)").fetchall()}
+            if "domain" not in cal_cols:
+                old_row = conn.execute("SELECT temperature, alpha_t, q_hat, cold_start FROM calibration_state LIMIT 1").fetchone()
+                conn.execute("DROP TABLE calibration_state")
+                conn.execute(
+                    """
+                    CREATE TABLE calibration_state (
+                        domain TEXT PRIMARY KEY,
+                        temperature REAL NOT NULL,
+                        alpha_t REAL NOT NULL,
+                        q_hat REAL NOT NULL,
+                        cold_start INTEGER NOT NULL DEFAULT 1
+                    )
+                    """
+                )
+                if old_row is not None:
+                    conn.execute(
+                        "INSERT INTO calibration_state (domain, temperature, alpha_t, q_hat, cold_start) VALUES (?, ?, ?, ?, ?)",
+                        (
+                            DEFAULT_DOMAIN,
+                            float(old_row["temperature"]),
+                            float(old_row["alpha_t"]),
+                            float(old_row["q_hat"]),
+                            int(old_row["cold_start"]),
+                        ),
+                    )
+            win_cols = {r["name"] for r in conn.execute("PRAGMA table_info(calibration_window)").fetchall()}
+            if "scale" not in win_cols:
                 conn.execute("ALTER TABLE calibration_window ADD COLUMN scale REAL NOT NULL DEFAULT 1.0")
-            cur = conn.execute("SELECT COUNT(*) FROM calibration_state WHERE id = 1")
+            if "domain" not in win_cols:
+                conn.execute(
+                    f"ALTER TABLE calibration_window ADD COLUMN domain TEXT NOT NULL DEFAULT '{DEFAULT_DOMAIN}'"
+                )
+            met_cols = {r["name"] for r in conn.execute("PRAGMA table_info(metrics_history)").fetchall()}
+            if "domain" not in met_cols:
+                conn.execute(
+                    f"ALTER TABLE metrics_history ADD COLUMN domain TEXT NOT NULL DEFAULT '{DEFAULT_DOMAIN}'"
+                )
+            cur = conn.execute(
+                "SELECT COUNT(*) FROM calibration_state WHERE domain = ?", (DEFAULT_DOMAIN,)
+            )
             if cur.fetchone()[0] == 0:
                 conn.execute(
-                    "INSERT INTO calibration_state (id, temperature, alpha_t, q_hat, cold_start) VALUES (1, 1.0, 0.10, 0.50, 1)"
+                    "INSERT INTO calibration_state (domain, temperature, alpha_t, q_hat, cold_start) VALUES (?, 1.0, 0.10, 0.50, 1)",
+                    (DEFAULT_DOMAIN,),
                 )
 
     def get_or_create_source(self, source_id: str, source_type: SourceType) -> tuple[float, float, float]:
@@ -171,10 +213,23 @@ class StateStore:
                 )
             return out
 
-    def get_calibration_state(self) -> dict[str, Any]:
+    def get_calibration_state(self, domain: str = DEFAULT_DOMAIN) -> dict[str, Any]:
         with self._connect() as conn:
-            r = conn.execute("SELECT * FROM calibration_state WHERE id = 1").fetchone()
+            r = conn.execute("SELECT * FROM calibration_state WHERE domain = ?", (domain,)).fetchone()
+            if r is None:
+                conn.execute(
+                    "INSERT INTO calibration_state (domain, temperature, alpha_t, q_hat, cold_start) VALUES (?, 1.0, 0.10, 0.50, 1)",
+                    (domain,),
+                )
+                return {
+                    "domain": domain,
+                    "temperature": 1.0,
+                    "alpha_t": 0.10,
+                    "q_hat": 0.50,
+                    "cold_start": True,
+                }
             return {
+                "domain": str(r["domain"]),
                 "temperature": float(r["temperature"]),
                 "alpha_t": float(r["alpha_t"]),
                 "q_hat": float(r["q_hat"]),
@@ -182,12 +237,17 @@ class StateStore:
             }
 
     def set_calibration_state(
-        self, temperature: float, alpha_t: float, q_hat: float, cold_start: bool
+        self,
+        temperature: float,
+        alpha_t: float,
+        q_hat: float,
+        cold_start: bool,
+        domain: str = DEFAULT_DOMAIN,
     ) -> None:
         with self._connect() as conn:
             conn.execute(
-                "UPDATE calibration_state SET temperature = ?, alpha_t = ?, q_hat = ?, cold_start = ? WHERE id = 1",
-                (float(temperature), float(alpha_t), float(q_hat), 1 if cold_start else 0),
+                "INSERT OR REPLACE INTO calibration_state (domain, temperature, alpha_t, q_hat, cold_start) VALUES (?, ?, ?, ?, ?)",
+                (domain, float(temperature), float(alpha_t), float(q_hat), 1 if cold_start else 0),
             )
 
     def append_calibration_sample(
@@ -199,24 +259,27 @@ class StateStore:
         set_issued: list[str],
         nonconformity: float,
         scale: float = 1.0,
+        domain: str = DEFAULT_DOMAIN,
     ) -> int:
         with self._connect() as conn:
             cur = conn.execute(
-                "INSERT INTO calibration_window (trace_id, z, c, y, set_json, nonconformity, scale) VALUES (?, ?, ?, ?, ?, ?, ?)",
-                (trace_id, float(z), float(c), int(y), json.dumps(set_issued), float(nonconformity), float(scale)),
+                "INSERT INTO calibration_window (domain, trace_id, z, c, y, set_json, nonconformity, scale) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (domain, trace_id, float(z), float(c), int(y), json.dumps(set_issued), float(nonconformity), float(scale)),
             )
             return int(cur.lastrowid)
 
-    def get_calibration_window(self, limit: int = 200) -> list[dict[str, Any]]:
+    def get_calibration_window(self, limit: int = 200, domain: str = DEFAULT_DOMAIN) -> list[dict[str, Any]]:
         with self._connect() as conn:
             rows = conn.execute(
-                "SELECT * FROM calibration_window ORDER BY seq DESC LIMIT ?", (limit,)
+                "SELECT * FROM calibration_window WHERE domain = ? ORDER BY seq DESC LIMIT ?",
+                (domain, limit),
             ).fetchall()
             res = []
             for r in reversed(rows):
                 res.append(
                     {
                         "seq": int(r["seq"]),
+                        "domain": str(r["domain"]),
                         "trace_id": r["trace_id"],
                         "z": float(r["z"]),
                         "c": float(r["c"]),
@@ -229,19 +292,27 @@ class StateStore:
             return res
 
     def append_metrics_snapshot(
-        self, ece: float, brier: float, coverage: float, temperature: float, alpha_t: float
+        self,
+        ece: float,
+        brier: float,
+        coverage: float,
+        temperature: float,
+        alpha_t: float,
+        domain: str = DEFAULT_DOMAIN,
     ) -> int:
         now = datetime.now(timezone.utc).isoformat()
         with self._connect() as conn:
             cur = conn.execute(
-                "INSERT INTO metrics_history (ece, brier, coverage, temperature, alpha_t, recorded_at) VALUES (?, ?, ?, ?, ?, ?)",
-                (float(ece), float(brier), float(coverage), float(temperature), float(alpha_t), now),
+                "INSERT INTO metrics_history (domain, ece, brier, coverage, temperature, alpha_t, recorded_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (domain, float(ece), float(brier), float(coverage), float(temperature), float(alpha_t), now),
             )
             return int(cur.lastrowid)
 
-    def get_metrics_history(self) -> list[dict[str, Any]]:
+    def get_metrics_history(self, domain: str = DEFAULT_DOMAIN) -> list[dict[str, Any]]:
         with self._connect() as conn:
-            rows = conn.execute("SELECT * FROM metrics_history ORDER BY seq ASC").fetchall()
+            rows = conn.execute(
+                "SELECT * FROM metrics_history WHERE domain = ? ORDER BY seq ASC", (domain,)
+            ).fetchall()
             return [dict(r) for r in rows]
 
     def save_scoring_model(
