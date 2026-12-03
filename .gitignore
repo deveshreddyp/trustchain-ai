@@ -10,3 +10,4 @@ backend/.env
 backend/data/*.db*
 backend/models/
 .DS_Store
+*.tsbuildinfo

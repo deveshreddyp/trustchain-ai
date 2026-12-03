@@ -22,9 +22,12 @@ def run_benchmark(backend: str = "heuristic") -> dict[str, float]:
             pred = 0
             c_ij = 0.0
         else:
-            _, n_ij = compute_divergence(row["val_a"], row["val_b"], row["type"], row["tau"])
+            d_ij, n_ij = compute_divergence(row["val_a"], row["val_b"], row["type"], row["tau"])
             p_nli = scorer.score_pair(row["claim_a"], row["claim_b"])
-            c_ij = max(p_nli, n_ij)
+            if row["type"] == "numeric" and d_ij is not None and d_ij <= row["tau"]:
+                c_ij = n_ij
+            else:
+                c_ij = max(p_nli, n_ij)
             pred = 1 if c_ij > 0.60 else 0
 
         if pred == 1 and y == 1:

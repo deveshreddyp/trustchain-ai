@@ -254,7 +254,10 @@ def detect_conflicts(
                 ca, cb = grp[i], grp[j]
                 d_ij, n_ij = compute_divergence(ca.extracted_value, cb.extracted_value, attr_type, tau)
                 p_nli = 0.0 if skip_nli else nli.score_pair(ca.claim, cb.claim)
-                c_ij = max(p_nli, n_ij)
+                if attr_type == "numeric" and d_ij is not None and d_ij <= tau:
+                    c_ij = n_ij
+                else:
+                    c_ij = max(p_nli, n_ij)
 
                 if c_ij > 0.60:
                     conflict_idx += 1
