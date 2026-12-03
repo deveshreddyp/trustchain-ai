@@ -36,6 +36,7 @@ interface TrustChainState {
   setReplayResult: (r: any) => void;
   setMetricsData: (m: any) => void;
   setSources: (s: any[]) => void;
+  resetSession: () => void;
 }
 
 export const useTrustChainStore = create<TrustChainState>((set) => ({
@@ -73,4 +74,17 @@ export const useTrustChainStore = create<TrustChainState>((set) => ({
   setReplayResult: (replayResult) => set({ replayResult }),
   setMetricsData: (metricsData) => set({ metricsData }),
   setSources: (sources) => set({ sources }),
+  resetSession: () =>
+    set({
+      trace: null,
+      graph: { nodes: [], edges: [] },
+      timings: {},
+      selectedNode: null,
+      highlightedNodeId: null,
+      outcomeResult: null,
+      counterfactualResult: null,
+      replayResult: null,
+      metricsData: null,
+      error: null,
+    }),
 }));

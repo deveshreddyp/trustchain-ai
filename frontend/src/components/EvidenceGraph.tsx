@@ -1,4 +1,4 @@
-import React, { useMemo } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
   ReactFlow,
   Background,
@@ -10,16 +10,54 @@ import {
 import "@xyflow/react/dist/style.css";
 import { useTrustChainStore } from "../store/useTrustChainStore";
 
-const TYPE_STYLES: Record<string, { bg: string; border: string; badge: string }> = {
-  source: { bg: "#0f172a", border: "#38bdf8", badge: "SOURCE" },
-  evidence: { bg: "#111827", border: "#818cf8", badge: "EVIDENCE" },
-  reasoning: { bg: "#1e1b4b", border: "#a78bfa", badge: "REASONING" },
-  policy: { bg: "#1c1917", border: "#f59e0b", badge: "POLICY" },
-  decision: { bg: "#064e3b", border: "#10b981", badge: "DECISION" },
+const TYPE_STYLES: Record<string, { bg: string; border: string; badge: string; dot: string }> = {
+  source: { bg: "#0f172a", border: "#38bdf8", badge: "SOURCE", dot: "#38bdf8" },
+  evidence: { bg: "#111827", border: "#818cf8", badge: "EVIDENCE", dot: "#818cf8" },
+  reasoning: { bg: "#1e1b4b", border: "#a78bfa", badge: "REASONING", dot: "#a78bfa" },
+  policy: { bg: "#1c1917", border: "#f59e0b", badge: "POLICY", dot: "#f59e0b" },
+  decision: { bg: "#064e3b", border: "#10b981", badge: "DECISION", dot: "#10b981" },
+};
+
+const STAGE_ORDER: Record<string, number> = {
+  source: 1,
+  evidence: 2,
+  reasoning: 3,
+  policy: 4,
+  decision: 5,
 };
 
 export const EvidenceGraph: React.FC = () => {
-  const { graph, selectedNode, setSelectedNode, highlightedNodeId } = useTrustChainStore();
+  const { trace, graph, selectedNode, setSelectedNode, highlightedNodeId } = useTrustChainStore();
+  const [revealStage, setRevealStage] = useState(5);
+
+  const traceKey = trace?.trace_id || "";
+  const nodeCount = graph.nodes?.length || 0;
+
+  useEffect(() => {
+    if (nodeCount === 0) {
+      setRevealStage(0);
+      return;
+    }
+    setRevealStage(1);
+    const timer = window.setInterval(() => {
+      setRevealStage((prev) => {
+        if (prev >= 5) {
+          window.clearInterval(timer);
+          return 5;
+        }
+        return prev + 1;
+      });
+    }, 120);
+    return () => window.clearInterval(timer);
+  }, [traceKey, nodeCount]);
+
+  const nodeStageMap = useMemo(() => {
+    const map: Record<string, number> = {};
+    for (const n of graph.nodes || []) {
+      map[n.id] = STAGE_ORDER[n.type] ?? 2;
+    }
+    return map;
+  }, [graph.nodes]);
 
   const styledNodes: Node[] = useMemo(() => {
     return (graph.nodes || []).map((n: any) => {
@@ -27,6 +65,8 @@ export const EvidenceGraph: React.FC = () => {
       const isHighlighted = highlightedNodeId === n.id;
       const isVeto = n.type === "policy" && n.data?.status === "HARD_VETO";
       const isBlockedDecision = n.type === "decision" && n.data?.autonomous_approval_blocked;
+      const stageIdx = STAGE_ORDER[n.type] ?? 2;
+      const visible = stageIdx <= revealStage;
       return {
         id: n.id,
         position: n.position,
@@ -50,15 +90,21 @@ export const EvidenceGraph: React.FC = () => {
           borderRadius: 10,
           padding: 8,
           width: 210,
+          opacity: visible ? 1 : 0,
+          transform: visible ? "translateY(0px)" : "translateY(6px)",
+          transition: "opacity 220ms ease, transform 220ms ease",
           boxShadow: isHighlighted ? "0 0 18px rgba(239,68,68,0.85)" : undefined,
         },
       };
     });
-  }, [graph.nodes, highlightedNodeId]);
+  }, [graph.nodes, highlightedNodeId, revealStage]);
 
   const styledEdges: Edge[] = useMemo(() => {
     return (graph.edges || []).map((e: any) => {
       const isConflict = e.data?.edge_type === "CONFLICTS_WITH";
+      const srcStage = nodeStageMap[e.source] ?? 1;
+      const tgtStage = nodeStageMap[e.target] ?? 1;
+      const visible = Math.max(srcStage, tgtStage) <= revealStage;
       return {
         id: e.id,
         source: e.source,
@@ -70,10 +116,12 @@ export const EvidenceGraph: React.FC = () => {
         style: {
           stroke: isConflict ? "#ef4444" : "#475569",
           strokeWidth: isConflict ? 3 : 1.5,
+          opacity: visible ? 1 : 0,
+          transition: "opacity 220ms ease",
         },
       };
     });
-  }, [graph.edges]);
+  }, [graph.edges, nodeStageMap, revealStage]);
 
   return (
     <div className="relative h-full w-full bg-[#090d16]">
@@ -84,9 +132,36 @@ export const EvidenceGraph: React.FC = () => {
         onNodeClick={(_, node) => setSelectedNode(node)}
       >
         <Background color="#1e293b" gap={20} />
-        <Controls />
+        <Controls position="top-left" />
         <MiniMap nodeColor="#334155" maskColor="rgba(10,14,23,0.75)" />
       </ReactFlow>
+
+      {nodeCount === 0 && (
+        <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-6">
+          <div className="rounded-xl border border-slate-800 bg-slate-900/80 px-5 py-3 text-center text-xs text-slate-300 shadow-lg backdrop-blur">
+            Click <span className="font-semibold text-indigo-400">Run Decision</span>,{" "}
+            <span className="font-semibold text-rose-300">Inject Adversarial Conflict</span>, or{" "}
+            <span className="font-semibold text-indigo-300">Custom Case</span> to inspect the PROV-DM provenance graph.
+          </div>
+        </div>
+      )}
+
+      {/* Bottom-left compact PROV-DM legend pill */}
+      <div className="pointer-events-none absolute bottom-4 left-4 z-10 flex flex-wrap items-center gap-3 rounded-full border border-slate-700/80 bg-slate-900/90 px-3.5 py-1.5 text-[10px] font-medium text-slate-200 shadow-lg backdrop-blur">
+        {(["source", "evidence", "reasoning", "policy", "decision"] as const).map((k) => (
+          <span key={k} className="flex items-center gap-1.5">
+            <span
+              className="inline-block h-2.5 w-2.5 rounded-full"
+              style={{ backgroundColor: TYPE_STYLES[k].dot }}
+            />
+            {TYPE_STYLES[k].badge}
+          </span>
+        ))}
+        <span className="flex items-center gap-1.5 border-l border-slate-700 pl-2.5 text-rose-300">
+          <span className="inline-block h-0.5 w-4 animate-pulse border-t-2 border-dashed border-rose-500" />
+          CONFLICTS_WITH
+        </span>
+      </div>
 
       {selectedNode && (
         <div className="absolute right-4 top-4 z-20 w-80 rounded-xl border border-slate-700 bg-slate-900/95 p-4 shadow-2xl backdrop-blur">

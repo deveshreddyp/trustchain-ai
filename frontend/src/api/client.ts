@@ -61,7 +61,10 @@ export const api = {
       body: JSON.stringify({ trace_json }),
     }),
   verifyChain: () => req<{ valid: boolean; first_broken_seq: number | null; total_records: number }>("/ledger/verify-chain"),
-  calibrationMetrics: () => req<Record<string, any>>("/calibration/metrics"),
+  calibrationMetrics: (domain?: string) =>
+    req<Record<string, any>>(
+      domain ? `/calibration/metrics?domain=${encodeURIComponent(domain)}` : "/calibration/metrics"
+    ),
   sources: () => req<{ sources: any[] }>("/sources"),
   replay: (domain: string, n = 50) =>
     req<Record<string, any>>("/simulator/replay", {

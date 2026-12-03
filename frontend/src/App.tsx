@@ -40,6 +40,7 @@ export default function App() {
     setError,
     setEvaluation,
     setSources,
+    resetSession,
   } = useTrustChainStore();
 
   useEffect(() => {
@@ -63,9 +64,15 @@ export default function App() {
   };
 
   const reset = async () => {
-    await api.resetDemo();
-    const s = await api.sources();
-    setSources(s.sources);
+    setError(null);
+    try {
+      await api.resetDemo();
+      resetSession();
+      const s = await api.sources();
+      setSources(s.sources);
+    } catch (e: any) {
+      setError(e?.message || "Failed to reset demo DB");
+    }
   };
 
   return (
@@ -134,13 +141,13 @@ export default function App() {
         </div>
       )}
 
-      {/* Dual Pane: 60% EvidenceGraph | 40% Tabbed Inspector */}
-      <main className="flex flex-1 overflow-hidden">
-        <section className="w-[60%] border-r border-slate-800">
+      {/* Dual Pane: 60% EvidenceGraph | 40% Tabbed Inspector (stacks cleanly on smaller viewports) */}
+      <main className="flex flex-1 flex-col overflow-hidden lg:flex-row">
+        <section className="h-[45vh] w-full border-b border-slate-800 lg:h-auto lg:w-[60%] lg:border-b-0 lg:border-r">
           <EvidenceGraph />
         </section>
 
-        <section className="flex w-[40%] flex-col bg-panel">
+        <section className="flex flex-1 flex-col overflow-hidden bg-panel lg:w-[40%]">
           <nav className="flex border-b border-slate-800">
             {TABS.map((t) => (
               <button

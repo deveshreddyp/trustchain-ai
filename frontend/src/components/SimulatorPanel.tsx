@@ -4,17 +4,20 @@ import { api } from "../api/client";
 import { useTrustChainStore } from "../store/useTrustChainStore";
 
 export const SimulatorPanel: React.FC = () => {
-  const { domainPack, setReplayResult, setMetricsData, setSources } = useTrustChainStore();
+  const { domainPack, setReplayResult, setMetricsData, setSources, setError } = useTrustChainStore();
   const [busy, setBusy] = useState(false);
 
   const run = async () => {
     setBusy(true);
+    setError(null);
     try {
       const rep = await api.replay(domainPack, 50);
       setReplayResult(rep);
-      const [m, s] = await Promise.all([api.calibrationMetrics(), api.sources()]);
+      const [m, s] = await Promise.all([api.calibrationMetrics(domainPack), api.sources()]);
       setMetricsData(m);
       setSources(s.sources);
+    } catch (e: any) {
+      setError(e?.message || "Outcome replay failed");
     } finally {
       setBusy(false);
     }

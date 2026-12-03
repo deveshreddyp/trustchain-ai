@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { Download, ChevronDown, ChevronRight } from "lucide-react";
 import { useTrustChainStore } from "../store/useTrustChainStore";
+import { BaselineComparisonCard } from "./BaselineComparisonCard";
 
 const STAGES = [
   { key: "1_evidence_used", label: "1. Evidence Used", timingKey: "extract_evidence" },
@@ -38,13 +39,26 @@ export const AuditTrailPanel: React.FC = () => {
     URL.revokeObjectURL(url);
   };
 
+  const verdict = trace["6_decision"]?.verdict || "UNKNOWN";
+  const conflicts: any[] = trace["4_conflicting_evidence"] || [];
+  const policies: any[] = trace["5_policy_constraints"] || [];
+
+  const verdictBadgeClass =
+    verdict === "APPROVE"
+      ? "border-emerald-700 bg-emerald-950/60 text-emerald-300"
+      : verdict === "ABSTAIN_MISSING_DATA"
+        ? "border-amber-700 bg-amber-950/60 text-amber-300"
+        : "border-rose-700 bg-rose-950/60 text-rose-300";
+
   return (
     <div className="space-y-3 p-4">
+      <BaselineComparisonCard />
+
       <div className="flex items-center justify-between rounded-lg border border-slate-800 bg-slate-900/70 p-3">
         <div>
           <div className="font-mono text-xs text-slate-400">{trace.trace_id}</div>
           <div className="text-sm font-semibold text-white">
-            Verdict: <span className="text-amber-400">{trace["6_decision"]?.verdict}</span>
+            Verdict: <span className="text-amber-400">{verdict}</span>
           </div>
           <div className="text-[11px] text-slate-400">
             Total pipeline latency: <span className="font-mono text-emerald-400">{timings.total_ms ?? "—"} ms</span>
@@ -57,6 +71,56 @@ export const AuditTrailPanel: React.FC = () => {
           <Download className="h-3.5 w-3.5" />
           Download JSON-LD
         </button>
+      </div>
+
+      {/* Formatted Summary Badges above collapsible raw JSON */}
+      <div className="space-y-2 rounded-lg border border-slate-800 bg-slate-900/50 p-3">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className={`rounded-full border px-2.5 py-0.5 font-mono text-[10px] font-bold ${verdictBadgeClass}`}>
+            VERDICT: {verdict}
+          </span>
+          {conflicts.length === 0 ? (
+            <span className="rounded-full border border-emerald-800 bg-emerald-950/50 px-2.5 py-0.5 font-mono text-[10px] text-emerald-300">
+              0 CONFLICTS
+            </span>
+          ) : (
+            conflicts.map((cf) => (
+              <span
+                key={cf.conflict_id}
+                className={`rounded-full border px-2.5 py-0.5 font-mono text-[10px] font-semibold ${
+                  cf.severity === "HIGH"
+                    ? "border-rose-700 bg-rose-950/70 text-rose-200"
+                    : "border-amber-700 bg-amber-950/60 text-amber-200"
+                }`}
+              >
+                {cf.severity} CONFLICT · {cf.attribute_key}
+                {typeof cf.numeric_divergence_pct === "number" ? ` (${cf.numeric_divergence_pct}%)` : ""}
+              </span>
+            ))
+          )}
+        </div>
+
+        {policies.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1.5">
+            {policies.map((p) => {
+              const badgeStyle =
+                p.status === "PASS"
+                  ? "border-emerald-800 bg-emerald-950/40 text-emerald-300"
+                  : p.status === "HARD_VETO"
+                    ? "border-rose-700 bg-rose-950/70 text-rose-200"
+                    : "border-amber-700 bg-amber-950/50 text-amber-200";
+              return (
+                <span
+                  key={p.policy_id}
+                  title={p.rule}
+                  className={`rounded border px-2 py-0.5 font-mono text-[10px] font-semibold ${badgeStyle}`}
+                >
+                  {p.policy_id}: {p.status}
+                </span>
+              );
+            })}
+          </div>
+        )}
       </div>
 
       {STAGES.map((s) => {

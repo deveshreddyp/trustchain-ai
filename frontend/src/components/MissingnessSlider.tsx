@@ -1,11 +1,16 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { api } from "../api/client";
 import { useTrustChainStore } from "../store/useTrustChainStore";
 
 export const MissingnessSlider: React.FC = () => {
-  const { trace, counterfactualResult, setCounterfactualResult } = useTrustChainStore();
+  const { trace, counterfactualResult, setCounterfactualResult, setError } = useTrustChainStore();
   const [resolvedMap, setResolvedMap] = useState<Record<string, "VERIFIED" | "MISSING">>({});
   const [busy, setBusy] = useState(false);
+
+  const traceId = trace?.trace_id;
+  useEffect(() => {
+    setResolvedMap({});
+  }, [traceId]);
 
   const missing: any[] = trace?.["3_uncertainty"]?.missing_information || [];
   if (!trace || missing.length === 0) return null;
@@ -15,9 +20,12 @@ export const MissingnessSlider: React.FC = () => {
     const updated = { ...resolvedMap, [fieldId]: nextState };
     setResolvedMap(updated);
     setBusy(true);
+    setError(null);
     try {
       const res = await api.counterfactual(trace.trace_id, updated);
       setCounterfactualResult(res);
+    } catch (e: any) {
+      setError(e?.message || "Counterfactual simulation failed");
     } finally {
       setBusy(false);
     }
